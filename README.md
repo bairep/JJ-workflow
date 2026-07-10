@@ -51,7 +51,7 @@ Why it matters: jj has no staging area, no stashes, and no "current branch" — 
 
 | Alias | Runs | Use |
 |---|---|---|
-| `jb <name>` | `bookmark create` (or `set`) | name the current change |
+| `jb <name>` | `bookmark create` | name the current change (already exists? use `jbm` to move it) |
 | `jbl` | `bookmark list` | list bookmarks |
 | `jbd <name>` | `bookmark delete` | delete a bookmark |
 | `jbm <name> [rev]` | `bookmark move --to` | move bookmark (default target `@-`) |
@@ -61,9 +61,11 @@ Why it matters: jj has no staging area, no stashes, and no "current branch" — 
 
 | Alias | Runs | Use |
 |---|---|---|
-| `jrb [dest]` | `jj rebase -d` (default `main`) | move your branch onto latest main |
+| `jrb [dest]` | `jj rebase -d` (default `main`) | sync your branch with latest main |
 | `jmg r1 r2` | `jj new r1 r2` | true merge change with 2+ parents |
 | `jcl` | `log -r "conflicts()"` | find unresolved conflicts |
+
+**`jrb` moves your branch onto main — it does not move main.** Rebasing and merging are different steps: `jrb`/`jj rebase` only relocates commits; `jmm`/`jbm main <rev>` is what actually advances the `main` bookmark (jj's "merge into main"). None of these need you to be "on" a branch — `jbm main experiment-x`, `jj rebase -b experiment-x -d main`, and `jsh feature-x@origin` all take the target as an argument and work from wherever `@` currently sits. The one exception is bare `jrb`/`jj rebase -d main`, which implicitly targets `@` — pass `-b <bookmark>` to rebase something you're not sitting on.
 
 ### Undo — the safety net
 
@@ -103,6 +105,8 @@ jnm "msg"  →  edit files  →  jn "next thing"  →  jmm  →  jp
 
 Verified: after `jmm`, jj reported `Moved 1 bookmarks to wzkznxpu main | add login form` — main advanced, the in-progress change stayed on top of it. Start each session with `jf` to sync.
 
+**Gotcha:** there's no "go back to main" step. `jmm` moves main to `@-`, which is only your latest work if you've sealed it with `jn` first. Mid-edit and want it in main *right now*, before starting the next task? Skip the reseal: `jbm main @` moves main straight to your current, unsealed change.
+
 ### 2. Feature you might not merge
 
 ```
@@ -114,7 +118,24 @@ jpb experiment-x      # optional: push for a PR
 - Kill it: `ja` — or just walk away; anonymous heads are kept forever, no garbage collection.
 - Keep it: rebase + advance main (below).
 
-### 3. Main moved? Rebase
+### 3. Review a PR — from main, without moving
+
+```
+jf                          # fetch + import; the PR's push shows up as feature-x@origin
+jbl --all                   # see it (untracked remote bookmarks only show with --all)
+jsh feature-x@origin        # description + full diff — @ never moves
+jd -r feature-x@origin      # just the diff, if that's all you need
+```
+
+- Any `-r <rev>` command works against a remote bookmark directly — you can read the whole PR while sitting on main.
+- Want to run the code? `jj new feature-x@origin` makes a disposable scratch change on top to poke around in; it doesn't amend the PR's commit. `jn`/`jnm` moves you on afterward.
+- Comments/approval happen on GitHub — jj has no review system of its own.
+- Merge once approved, still without leaving main:
+  - Let GitHub's Merge/Squash button do it, then `jf` — since `main` is tracked, the merge lands in your local `main` bookmark automatically.
+  - Or merge locally: `jj bookmark track feature-x@origin` gives you a local handle on it; rebase if main has moved since the PR opened (`jj rebase -b feature-x -d main`), then `jbm main feature-x` and `jp`. Skip the rebase if the PR's already based on current main.
+- Afterwards: `jf` again, then drop the merged bookmark with `jbd feature-x`.
+
+### 4. Main moved? Rebase
 
 ```
 jf                    # fetch latest main
@@ -126,15 +147,42 @@ Big difference from Git: **conflicts don't block you.** They're stored inside co
 
 Gotcha (hit in the demo): `jrb` rebases the branch you're *sitting on*. To rebase a branch you're not on: `jj rebase -b <bookmark> -d main`.
 
-### 4. True merge (keep both histories)
+### 5. Merge two diverged branches into main
+
+Two ways, depending on whether the fork should stay visible in history.
+
+**True merge (keep both histories)** — parents = current `main` + both branches, so the merge commit is a real descendant of main's tip:
+
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `jf` | sync first — make sure local `main` matches the remote before you move it |
+| 2 | `jmg main branchA branchB -m "merge branchA, branchB into main"` | creates the merge commit (`@`) with **3 parents**: current `main`, `branchA`, `branchB` |
+| 3 | `jcl` | check for unresolved conflicts |
+| 4 | *(if conflicts)* edit the files directly — they live in `@`, the working copy — or `jj resolve` for a tool | resolves them; `@` amends automatically |
+| 5 | `jbm main @` | point `main` at the merge commit itself |
+| 6 | `jp` | push |
+
+A merge in jj is just a new change with 2+ parents. `jmg` is `jj new` — the merge commit *is* `@`, so unlike the daily loop, step 5 uses `jbm main @` instead of `jmm` (which targets `@-`, the parent — wrong commit here).
+
+**Watch out for:**
+
+- **Always include `main` as a parent** (`jmg main branchA branchB`, not just `jmg branchA branchB`). Without it, the merge commit isn't a descendant of main's current tip — moving main onto it rewrites main backward instead of advancing it.
+- **`jj git push` refuses commits with unresolved conflicts.** `jp` will error with `Won't push commit ... since it has conflicts` until `jcl` comes back empty. Conflicts don't block anything locally — only the push.
+- **Push is a safety-checked, not a force-push.** `jp` behaves like `git push --force-with-lease`: if remote `main` moved since your last `jf`, the push is rejected. Re-run `jf`, and redo `jbm main @` if main moved out from under your merge commit.
+
+**Rebase instead (linear history, no merge commit)** — fast-forward each branch onto main in turn:
 
 ```
-jmg main experiment-x -m "merge experiment-x"
+jj rebase -b branchA -d main
+jbm main branchA
+jj rebase -b branchB -d main
+jbm main branchB
+jp
 ```
 
-A merge in jj is just a new change with 2+ parents. Prefer flow 3 (rebase) for solo work; use `jmg` when both lines matter.
+Prefer rebase for solo work or when the fork doesn't need to stay visible; use the true merge when both lines of history matter.
 
-### 5. Undo — the reason to relax
+### 6. Undo — the reason to relax
 
 ```
 ju                    # undo the last operation, whatever it was
@@ -147,158 +195,3 @@ jor <op-id>           # time-travel the whole repo back to that operation
 - `ju` twice = redo. File-level discard: `jj restore <file>`.
 
 **The bottom line:** you can't lose work in jj — every operation is journaled, so experiment freely.
-
----
-
-# notes
-
-# How jj bookmarks work (and isolating work you might not merge)
-
-In jj, there's no "current branch" concept like Git — you're always sitting "on" a commit, not a branch, and bookmarks (jj's version of Git branches) don't move automatically when you commit. That means isolating speculative work is mostly the *default* behavior, not something you have to set up.
-
-## The mental model
-
-- **Bookmarks** are named pointers to a commit — like Git branches, but they never move on their own. Only `jj bookmark move`/`jj bookmark create`/rebase-driven rewrites move them.
-- `main` only advances when you explicitly point it somewhere (`jj bookmark move main --to @-`) or push. Just not doing that keeps your work off `main`.
-- Commits you make without a bookmark are "anonymous heads" — jj keeps them around indefinitely (no garbage collection like Git's dangling-commit behavior), so nothing is lost even without a branch name.
-
-## Workflow for changes you might not merge
-
-Start work on top of `main` without touching the `main` bookmark at all:
-
-```bash
-jj new main          # new commit stacked on main; main bookmark untouched
-# ...edit files...
-jj commit -m "experiment: try X"
-```
-
-If you abandon the idea: `jj abandon` (or just leave it — it sits as an unreferenced head, doesn't affect anything).
-
-If you want to keep iterating on it and reference it easily (or eventually push it for review), give it a bookmark — this still doesn't touch `main`:
-
-```bash
-jj bookmark create experiment-x -r @
-```
-
-`main` stays exactly where it was. To later fold it in, you'd rebase/merge onto `main` and move the `main` bookmark yourself; until you do that, the experiment line is completely inert with respect to `main`.
-
-Useful check — list what's diverged from `main`:
-
-```bash
-jj log -r 'bookmarks() & ~(main | remote_bookmarks())'
-```
-
-## For fuller isolation (e.g. parallel agents/experiments)
-
-Use `jj workspace add <path>` (jj's equivalent of `git worktree`) rather than `git worktree`, since it stays jj-native and colocation-aware.
-
-```bash
-jj workspace add ../experiment-x
-```
-
-This gives you a separate working directory sharing the same repo/store, so you can hack away without disturbing your main workspace's working-copy commit.
-
-One practical gotcha: if this is a colocated repo (`.git` + `.jj` side by side), avoid mutating plain `git` commands (`checkout`, `branch`, `reset`, etc.) — let `jj` manage refs, since jj treats the working copy itself as a commit rather than using Git's staging/HEAD model.
-
----
-
-## zshrc source (mirror of ~/.zshrc)
-
-```zsh
-## setup
-# ji              -> jj git init --colocate
-alias ji='jj git init --colocate'
-# jr <url>        -> jj git remote add origin <url>
-alias jr='jj git remote add origin'
-
-## daily loop
-# jn add feature  -> jj new && jj describe -m "add feature"  (start next change, then describe it)
-jn() {
-  local out exit_code
-  out=$(jj new 2>&1 >/dev/null)
-  exit_code=$?
-  if [[ $exit_code -ne 0 ]]; then
-    echo "$out" >&2
-    return $exit_code
-  fi
-  jj describe -m "$*"
-}
-# jnm add feature -> jj new main && jj describe -m "add feature"  (start a change on top of main)
-jnm() {
-  jj new main || return
-  if [[ $# -gt 0 ]]; then
-    jj describe -m "$*"
-  fi
-}
-# js              -> jj st
-alias js='jj st'
-# jd              -> jj diff  (show current working-copy changes)
-alias jd='jj diff'
-# jm new message  -> jj describe -m "new message"  (update current change's description)
-jm() { jj describe -m "$*" }
-# jsh [rev]       -> jj show  (description + full diff of any change)
-alias jsh='jj show'
-# jl              -> jj log; jll adds file change stats
-alias jl='jj log'
-alias jll='jj log --stat'
-
-## edit history
-# je <rev>        -> jj edit  (move working copy into that change; edits amend it in place)
-alias je='jj edit'
-# jsq             -> jj squash  (fold @ into its parent)
-alias jsq='jj squash'
-# jsp             -> jj split  (split @ into two changes, interactive)
-alias jsp='jj split'
-# ja [rev]        -> jj abandon  (drop a change; descendants rebase onto its parent)
-alias ja='jj abandon'
-
-## bookmarks (jj's branch names)
-# jb mvp3         -> jj bookmark create mvp3 (or `jj bookmark set` if it already exists)
-unalias jb 2>/dev/null
-jb() {
-  local out exit_code
-  out=$(jj bookmark create "$@" 2>&1)
-  exit_code=$?
-  if [[ $exit_code -ne 0 ]]; then
-    if [[ "$out" == *"already exists"* ]]; then
-      jj bookmark set "$@"
-      return $?
-    fi
-    echo "$out" >&2
-    return $exit_code
-  fi
-  [[ -n "$out" ]] && echo "$out"
-}
-# jbl             -> jj bookmark list
-alias jbl='jj bookmark list'
-# jbd <name>      -> jj bookmark delete <name>
-alias jbd='jj bookmark delete'
-# jbm <name> [rev]-> jj bookmark move <name> --to <rev>  (rev defaults to @-)
-jbm() { jj bookmark move "$1" --to "${2:-@-}" }
-# jmm             -> jj bookmark move main --to @-  (advance main to the change you just sealed)
-alias jmm='jj bookmark move main --to @-'
-
-## rebase & merge
-# jrb [dest]      -> jj rebase -d <dest>  (dest defaults to main; moves current branch onto it)
-jrb() { jj rebase -d "${1:-main}" }
-# jmg r1 r2 ...   -> jj new r1 r2  (merge = new change with 2+ parents, e.g. jmg main feature)
-alias jmg='jj new'
-# jcl             -> list changes with unresolved conflicts
-alias jcl='jj log -r "conflicts()"'
-
-## undo — jj's safety net
-# ju              -> jj undo  (undo the last operation, whatever it was)
-alias ju='jj undo'
-# jol             -> jj op log  (every operation ever run; grab an id to restore)
-alias jol='jj op log'
-# jor <op-id>     -> jj op restore <op-id>  (reset the whole repo to that point in time)
-alias jor='jj op restore'
-
-## sync
-# jp              -> jj git push --bookmark main
-alias jp='jj git push --bookmark main'
-# jpb <name>      -> jj git push --bookmark <name>  (push a feature bookmark)
-alias jpb='jj git push --bookmark'
-# jf              -> jj git fetch && jj git import  (sync from remote)
-alias jf='jj git fetch && jj git import'
-```
