@@ -89,6 +89,37 @@ Why it matters: jj has no staging area, no stashes, and no "current branch" — 
 
 All flows below were verified live in a practice repo (jj 0.41.0, 2026-07-10) — quoted outputs are real.
 
+### 0. New repo → GitHub — create it empty
+
+**One rule prevents every first-push problem: GitHub must never make the first commit.**
+
+```
+ji                                   # jj git init --colocate
+# …edit files…
+jm "initial commit"                  # describe the work in @
+jn "next thing"                      # seal it
+jj bookmark create main -r @-        # name the sealed change main
+gh repo create <name> --private      # EMPTY repo — no README, .gitignore, or license
+jr git@github.com:<user>/<name>.git  # wire up origin
+jp                                   # first push auto-creates + tracks main@origin
+```
+
+- **Create the GitHub repo empty.** Every "Initialize this repository with…" checkbox (README, .gitignore, license) makes a commit on GitHub that shares no ancestor with your local history. Web UI: leave all three unchecked; `gh repo create` without `--add-readme` is already safe.
+- **Always colocate (`ji`), even in a brand-new project.** Keeping `.git` means the `gh` CLI, IDEs, and CI keep working; jj syncs with git automatically.
+- **No track step needed.** `jp` (`git push --bookmark main`) auto-tracks a remote bookmark it creates. Tracking is only manual when the remote bookmark already existed before your first push.
+
+**Already diverged?** GitHub made an initial commit before your first push (hit + fixed live, 2026-07-10):
+
+```
+jr git@github.com:<user>/<name>.git   # wire up origin (skip if already added)
+jf                                    # remote shows up as main@origin (untracked)
+jj rebase -s <first-local-commit> -d main@origin    # graft local history on top
+jj bookmark track main@origin         # jj refuses to push to untracked bookmarks
+jp
+```
+
+The push refusal is jj's safety check against clobbering a branch it has never seen — not a broken setup. Rebase works here because the two histories touch different files; conflicts would be stored in the commits, fixable at leisure (§4).
+
 ### 1. The daily rhythm — memorize this one line
 
 ```
