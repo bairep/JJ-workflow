@@ -94,9 +94,9 @@ alias jol='jj op log'
 alias jor='jj op restore'
 
 ## sync
-# jp              -> jj git push --bookmark main
-alias jp='jj git push --bookmark main'
-# jpb <name>      -> jj git push --bookmark <name>  (push a feature bookmark)
-alias jpb='jj git push --bookmark'
+# jp              -> jj git push --allow-empty-description --bookmark main
+alias jp='jj git push --allow-empty-description --bookmark main'
+# jpb <name>      -> jj git push --allow-empty-description --bookmark <name>  (push a feature bookmark)
+alias jpb='jj git push --allow-empty-description --bookmark'
 # jf              -> jj git fetch && jj git import  (sync from remote)
 alias jf='jj git fetch && jj git import'

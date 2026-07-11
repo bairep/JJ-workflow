@@ -79,8 +79,8 @@ Why it matters: jj has no staging area, no stashes, and no "current branch" — 
 
 | Alias | Runs | Use |
 |---|---|---|
-| `jp` | `git push --bookmark main` | ship main |
-| `jpb <name>` | `git push --bookmark <name>` | push a feature bookmark (PRs) |
+| `jp` | `git push --allow-empty-description --bookmark main` | ship main |
+| `jpb <name>` | `git push --allow-empty-description --bookmark <name>` | push a feature bookmark (PRs) |
 | `jf` | `git fetch && git import` | pull remote state |
 
 ---
