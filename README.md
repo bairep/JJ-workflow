@@ -55,6 +55,7 @@ Why it matters: jj has no staging area, no stashes, and no "current branch" — 
 | `jbl` | `bookmark list` | list bookmarks |
 | `jbd <name>` | `bookmark delete` | delete a bookmark |
 | `jbm <name> [rev]` | `bookmark move --to` | move bookmark (default target `@-`) |
+| `jbc [name]` | `diff --from main --to` | what a bookmark adds vs main (default `@`) |
 | `jmm` | `bookmark move main --to @-` | **advance main** to the change you just sealed |
 
 ### Rebase & merge

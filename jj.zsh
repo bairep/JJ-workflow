@@ -74,6 +74,8 @@ alias jbl='jj bookmark list'
 alias jbd='jj bookmark delete'
 # jbm <name> [rev]-> jj bookmark move <name> --to <rev>  (rev defaults to @-)
 jbm() { jj bookmark move "$1" --to "${2:-@-}" }
+# jbc [name]      -> jj diff --from main --to <name>  (what a bookmark adds vs main; name defaults to @)
+jbc() { jj diff --from main --to "${1:-@}" }
 # jmm             -> jj bookmark move main --to @-  (advance main to the change you just sealed)
 alias jmm='jj bookmark move main --to @-'
 
